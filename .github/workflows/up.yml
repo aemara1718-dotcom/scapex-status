@@ -1,0 +1,34 @@
+# Is scapex.io up? (owner 12 Dec 2026: "yes do both"). Every 10 minutes GitHub opens the website and the api. If either does not
+# answer after 3 tries 30 s apart, the run fails and GitHub emails the owner ("Run failed"). Nothing secret is here: both
+# addresses are public.
+name: Is scapex.io up
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open the website and the api
+        run: |
+          for u in https://scapex.io/ https://api.scapex.io/v1/health; do
+            ok=0
+            for i in 1 2 3; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -A 'scapex-status (GitHub Actions uptime check)' "$u" || true)
+              if [ "$code" = "200" ]; then ok=1; break; fi
+              echo "$u answered $code (try $i of 3)"
+              [ $i -lt 3 ] && sleep 30
+            done
+            if [ $ok != 1 ]; then echo "::error::$u is down (last answer: $code)"; exit 1; fi
+            echo "$u answers"
+          done
+      # GitHub switches a schedule off after 60 days without activity in the repository; switching it on again each run keeps it
+      - name: Keep the schedule on
+        if: always()
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/up.yml/enable" || true
+        env:
+          GH_TOKEN: ${{ github.token }}
